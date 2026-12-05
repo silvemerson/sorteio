@@ -215,7 +215,7 @@ O SQLite precisa de disco persistente, então plataformas estáticas/serverless 
 6. Em **Security**, ative **Force HTTPS** (o cookie de sessão só trafega via HTTPS em produção).
 7. **Reload** e acesse `https://<seu-usuario>.pythonanywhere.com/admin`.
 
-> O plano grátis desativa o app após 3 meses sem login no painel — basta clicar em "Run until 3 months from today" antes do evento.
+> O plano grátis desativa o app após 1 mês sem login no painel — basta clicar em "Run until 1 month from today" antes do evento.
 
 ---
 
