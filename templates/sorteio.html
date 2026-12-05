@@ -151,8 +151,8 @@
       {% if requisitos %}
       <p style="font-size:0.85rem;color:var(--muted);margin-bottom:10px;">Para concorrer:</p>
       <ul class="reqs">
-        {% for icone, texto, url in requisitos %}
-        <li><a href="{{ url }}" target="_blank" rel="noopener">{{ icone }} {{ texto }}</a></li>
+        {% for texto, url in requisitos %}
+        <li><a href="{{ url }}" target="_blank" rel="noopener">{{ texto }}</a></li>
         {% endfor %}
       </ul>
       {% endif %}
