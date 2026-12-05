@@ -36,13 +36,13 @@
 <div style="display:grid; grid-template-columns:auto 1fr; gap:16px; margin-bottom:24px; align-items:start;">
 
   <!-- QR Card -->
-  <div class="card" style="display:flex; flex-direction:column; align-items:center; gap:12px; padding:20px; min-width:180px;">
-    <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:var(--muted);">📲 QR de Inscrição</div>
+  <div class="card" style="display:flex; flex-direction:column; align-items:center; gap:12px; padding:20px; min-width:340px;">
+    <div style="font-size:0.95rem; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:var(--text);">📲 Inscreva-se aqui!</div>
     <img src="data:image/png;base64,{{ qr_sorteio }}" alt="QR Sorteio"
-         style="width:140px; height:140px; border-radius:10px; background:#fff; padding:4px;
+         style="width:300px; height:300px; border-radius:12px; background:#fff; padding:6px;
                 border: 3px solid {% if sorteio.evento == 'dougbrazil' %}rgba(0,185,58,.5){% else %}rgba(0,120,215,.4){% endif %};
                 box-shadow: 0 0 16px {% if sorteio.evento == 'dougbrazil' %}rgba(0,155,58,.3){% else %}rgba(0,120,215,.25){% endif %};">
-    <div style="font-size:0.65rem; color:var(--muted); text-align:center; word-break:break-all; max-width:150px;">
+    <div style="font-size:0.8rem; color:var(--muted); text-align:center; word-break:break-all; max-width:300px;">
       <a href="{{ sorteio_url }}" target="_blank" style="color:inherit; text-decoration:underline; opacity:0.7;">
         {{ sorteio_url }}
       </a>

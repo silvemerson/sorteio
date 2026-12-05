@@ -44,6 +44,9 @@ def inject_eventos():
     return {'EVENTOS': EVENTOS}
 
 
+EMAIL_RE = re.compile(r'[^@\s]+@[^@\s]+\.[^@\s]+')
+
+
 def mascarar_email(email):
     """joao.silva@gmail.com -> jo***@gmail.com (para exibição pública)."""
     user, _, dominio = email.partition('@')
@@ -215,6 +218,10 @@ def cadastrar():
 
     if not nome or not email or not evento:
         return jsonify({'erro': 'Preencha todos os campos.'}), 400
+    if not EMAIL_RE.fullmatch(email):
+        return jsonify({'erro': 'Informe um e-mail válido (ex.: nome@gmail.com).'}), 400
+    if len(nome) > 80:
+        return jsonify({'erro': 'Nome muito longo.'}), 400
     if not consentimento:
         return jsonify({'erro': 'É necessário aceitar os termos para participar.'}), 400
     if evento not in EVENTOS:
