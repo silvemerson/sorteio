@@ -221,9 +221,9 @@
       <div class="card qr-card">
         <h2 style="align-self:flex-start;">📲 Inscreva-se aqui!</h2>
         <img src="data:image/png;base64,{{ qr_inscricao }}" alt="QR inscrição"
-             style="width:160px; height:160px; border-radius:10px; background:#fff; padding:4px;
+             style="width:min(320px, 100%); height:auto; aspect-ratio:1; border-radius:12px; background:#fff; padding:6px;
                     border: 3px solid var(--ev-accent); box-shadow: 0 0 16px var(--ev-glow);">
-        <p style="font-size:0.7rem;">
+        <p style="font-size:0.85rem;">
           <a href="{{ sorteio_url }}" target="_blank" style="word-break:break-all;">{{ sorteio_url }}</a>
         </p>
       </div>

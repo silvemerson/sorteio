@@ -202,28 +202,43 @@ function medalStyle(pos) {
   return 'background:rgba(255,255,255,.1);color:var(--text);';
 }
 
+// Escapa texto vindo dos participantes antes de usar em innerHTML (evita XSS no painel).
+function esc(t) {
+  return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function mascararEmail(email) {
+  const [user, dominio] = String(email).split('@');
+  return `${user.slice(0, 2)}***@${dominio || ''}`;
+}
+
 function animateDrum(nomes, vencedor, onDone) {
   const track = document.getElementById('drum-track');
-  const SPINS = 42, DURATION = 3400;
+  const drum = track.parentElement;
+  const SPINS = 42, DURATION = 3400, PAD = 3;
+  const rand = () => nomes[Math.floor(Math.random() * nomes.length)];
   const seq = [];
-  for (let i = 0; i < SPINS - 1; i++) seq.push(nomes[Math.floor(Math.random() * nomes.length)]);
-  seq.push(vencedor);
-  const pad = 3;
-  const items = [...Array(pad).fill(nomes[0] || '...'), ...seq];
+  for (let i = 0; i < SPINS - 1; i++) seq.push(rand());
+  // PAD nomes antes, a sequência, o vencedor e PAD nomes depois (para a roleta nunca ficar vazia embaixo)
+  const items = [...Array.from({length: PAD}, rand), ...seq, vencedor, ...Array.from({length: PAD}, rand)];
+  const winnerIdx = PAD + seq.length;
   track.innerHTML = items.map((n, i) => {
-    const center = i === items.length - pad;
-    return `<div style="height:60px;display:flex;align-items:center;justify-content:center;
+    const center = i === winnerIdx;
+    return `<div style="height:${ITEM_H}px;display:flex;align-items:center;justify-content:center;
       font-family:var(--font-head);font-size:${center ? '1.2' : '1'}rem;font-weight:700;
       color:${center ? '#fff' : 'rgba(255,255,255,.35)'};
-      padding:0 20px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">${n}</div>`;
+      padding:0 20px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">${esc(n)}</div>`;
   }).join('');
-  const targetY = -((items.length - pad) * ITEM_H) + pad * ITEM_H;
-  track.style.transform = 'translateY(0)';
+  // Para com o vencedor exatamente na faixa central da roleta
+  const centerOffset = (drum.clientHeight - ITEM_H) / 2;
+  const targetY = -(winnerIdx * ITEM_H - centerOffset);
+  const startY = centerOffset - PAD * ITEM_H + ITEM_H;
+  track.style.transform = `translateY(${startY}px)`;
   const start = performance.now();
   function step(now) {
     const t = Math.min((now - start) / DURATION, 1);
     const ease = 1 - Math.pow(1 - t, 3);
-    track.style.transform = `translateY(${ease * targetY}px)`;
+    track.style.transform = `translateY(${startY + ease * (targetY - startY)}px)`;
     if (t < 1) requestAnimationFrame(step);
     else { track.style.transform = `translateY(${targetY}px)`; onDone(); }
   }
@@ -253,7 +268,7 @@ async function executarSorteio() {
   animateDrum(nomes, data.vencedor.nome, () => {
     document.getElementById('w-pos').textContent = posLabel(data.posicao) + ' Lugar';
     document.getElementById('w-nome').textContent = data.vencedor.nome;
-    document.getElementById('w-email').textContent = data.vencedor.email;
+    document.getElementById('w-email').textContent = mascararEmail(data.vencedor.email);
     const banner = document.getElementById('winner-banner');
     banner.style.display = 'block';
 
@@ -268,8 +283,8 @@ async function executarSorteio() {
           ${posLabel(data.posicao)}
         </div>
         <div>
-          <div style="font-weight:600;font-size:0.9rem;">${data.vencedor.nome}</div>
-          <div style="font-size:0.73rem;color:var(--muted);">${data.vencedor.email}</div>
+          <div style="font-weight:600;font-size:0.9rem;">${esc(data.vencedor.nome)}</div>
+          <div style="font-size:0.73rem;color:var(--muted);">${esc(data.vencedor.email)}</div>
         </div>
       </div>
     `);
