@@ -23,7 +23,7 @@
 
     <div>
       <div class="flex-between" style="margin-bottom:10px;">
-        <img src="/img/{% if s.evento == 'dougbrazil' %}doug{% else %}cncf{% endif %}.png"
+        <img src="/img/{{ EVENTOS[s.evento].logo }}"
              alt="{{ s.evento }}"
              style="height:28px; object-fit:contain; filter:drop-shadow(0 0 8px {% if s.evento == 'dougbrazil' %}rgba(0,195,58,.55){% else %}rgba(0,120,215,.4){% endif %});">
         <span style="font-size:0.72rem; color:var(--muted);">{{ s.criado_em[:10] }}</span>

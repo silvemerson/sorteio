@@ -69,6 +69,12 @@
     margin-bottom: 16px; font-size: 0.78rem; color: var(--muted); line-height: 1.5;
   }
   .consent input { margin-top: 2px; flex-shrink: 0; width: auto; }
+  .reqs { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .reqs a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px;
+            border: 1px solid var(--border); background: rgba(255,255,255,.03); color: var(--text);
+            text-decoration: none; font-size: 0.88rem; transition: border-color .2s; }
+  .reqs a:hover { border-color: var(--ev-accent); }
+  .reqs a::after { content: '↗'; margin-left: auto; color: var(--muted); }
   .btn-inscricao {
     width: 100%; padding: 14px; border: none; border-radius: 10px;
     font-family: var(--font-head); font-weight: 700; font-size: {% if sorteio.evento == 'dougbrazil' %}1rem{% else %}0.88rem{% endif %};
@@ -125,10 +131,10 @@
 
   <header>
     <div class="ev-tag">
-      {% if sorteio.evento == 'dougbrazil' %}🔥 DougBrazil{% else %}☁️ CNCF Campinas{% endif %}
+      {{ EVENTOS[sorteio.evento].label }}
     </div>
     <div style="margin-bottom:20px;">
-      <img src="/img/{% if sorteio.evento == 'dougbrazil' %}doug{% else %}cncf{% endif %}.png"
+      <img src="/img/{{ EVENTOS[sorteio.evento].logo }}"
            alt="{{ sorteio.evento }}"
            style="max-height:80px; max-width:280px; object-fit:contain; filter:drop-shadow(0 0 20px var(--ev-glow));">
     </div>
@@ -141,6 +147,15 @@
     <!-- Inscrição -->
     <div class="card">
       <h2>📝 Inscrição</h2>
+      {% set requisitos = EVENTOS[sorteio.evento].requisitos %}
+      {% if requisitos %}
+      <p style="font-size:0.85rem;color:var(--muted);margin-bottom:10px;">Para concorrer:</p>
+      <ul class="reqs">
+        {% for icone, texto, url in requisitos %}
+        <li><a href="{{ url }}" target="_blank" rel="noopener">{{ icone }} {{ texto }}</a></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
       <div class="form-group">
         <label>Nome completo</label>
         <input type="text" id="nome" placeholder="Seu nome" autocomplete="name">
@@ -153,6 +168,12 @@
         <input type="checkbox" id="consent">
         <span>Concordo que meus dados (nome e e-mail) sejam usados exclusivamente para este sorteio, conforme a LGPD.</span>
       </label>
+      {% if requisitos %}
+      <label class="consent">
+        <input type="checkbox" id="reqs-ok">
+        <span>Já segui e conectei nos perfis acima.</span>
+      </label>
+      {% endif %}
       <button class="btn-inscricao" onclick="cadastrar()">Participar do Sorteio</button>
       <div class="toast" id="toast"></div>
       <div style="margin-top:10px; text-align:center;">
@@ -167,8 +188,12 @@
         background:rgba(255,80,80,.06); border:1px solid rgba(255,80,80,.2);
         border-radius:10px; font-size:0.82rem; color:var(--muted); animation:fadeUp .3s ease;">
         <p style="margin-bottom:10px; line-height:1.5;">
-          Informe seu e-mail para remover todos os seus dados deste sorteio (Art. 18, LGPD).
+          Informe o nome e o e-mail usados na inscrição para remover seus dados deste sorteio (Art. 18, LGPD).
         </p>
+        <input type="text" id="lgpd-nome" placeholder="Seu nome" autocomplete="name"
+               style="width:100%;background:rgba(255,255,255,.05);border:1px solid var(--border);
+                      border-radius:8px;padding:10px 12px;color:var(--text);margin-bottom:8px;
+                      font-family:var(--font-body);font-size:0.88rem;outline:none;">
         <input type="email" id="lgpd-email" placeholder="seu@email.com"
                style="width:100%;background:rgba(255,255,255,.05);border:1px solid var(--border);
                       border-radius:8px;padding:10px 12px;color:var(--text);
@@ -209,7 +234,7 @@
         <img src="data:image/png;base64,{{ qr_contatos }}" alt="QR contatos">
         <p>Aponte a câmera para acessar<br>
           <a href="{{ linktree_url }}" target="_blank">
-            {% if sorteio.evento == 'dougbrazil' %}linktr.ee/dougbrazil{% else %}linktr.ee/cncfcampinas{% endif %}
+            {{ linktree_url.split('://')[-1] }}
           </a>
         </p>
       </div>
@@ -267,6 +292,8 @@ async function cadastrar() {
   const email = document.getElementById('email').value.trim();
   const consent = document.getElementById('consent').checked;
   if (!nome || !email) return showToast('⚠️ Preencha nome e e-mail.', 'err');
+  const reqs = document.getElementById('reqs-ok');
+  if (reqs && !reqs.checked) return showToast('⚠️ Siga os perfis acima para concorrer.', 'err');
   const res = await fetch('/cadastrar', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({ nome, email, evento: EVENTO, consentimento: consent })
@@ -277,6 +304,7 @@ async function cadastrar() {
     document.getElementById('nome').value = '';
     document.getElementById('email').value = '';
     document.getElementById('consent').checked = false;
+    if (reqs) reqs.checked = false;
     document.getElementById('total').textContent = data.total;
   } else {
     showToast(data.erro, 'err');
@@ -318,7 +346,7 @@ async function deletarDados() {
 
   const res = await fetch('/deletar-dados', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ email, evento: EVENTO })
+    body: JSON.stringify({ nome: document.getElementById('lgpd-nome').value.trim(), email, evento: EVENTO })
   });
   const data = await res.json();
 

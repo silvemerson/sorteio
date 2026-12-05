@@ -9,12 +9,12 @@
 <div class="flex-between flex-wrap" style="margin-bottom:24px;">
   <div>
     <div style="display:flex; align-items:center; gap:12px; margin-bottom:6px; flex-wrap:wrap;">
-      <img src="/img/{% if sorteio.evento == 'dougbrazil' %}doug{% else %}cncf{% endif %}.png"
+      <img src="/img/{{ EVENTOS[sorteio.evento].logo }}"
            alt="{{ sorteio.evento }}"
            style="height:36px; object-fit:contain; filter:drop-shadow(0 0 10px {% if sorteio.evento == 'dougbrazil' %}rgba(0,195,58,.6){% else %}rgba(0,120,215,.5){% endif %});">
       <h1 style="font-family:var(--font-head); font-size:1.7rem; font-weight:800;">{{ sorteio.nome }}</h1>
       <span class="badge {% if sorteio.evento == 'dougbrazil' %}badge-doug{% else %}badge-cncf{% endif %}">
-        {% if sorteio.evento == 'dougbrazil' %}🔥 DougBrazil{% else %}☁️ CNCF{% endif %}
+        {{ EVENTOS[sorteio.evento].label }}
       </span>
     </div>
     {% if sorteio.descricao %}
