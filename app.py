@@ -33,6 +33,8 @@ EVENTOS = {
                    'requisitos': [
                        ('📸', 'Seguir @sudo_emerson no Instagram', 'https://www.instagram.com/sudo_emerson/'),
                        ('💼', 'Conectar com Emerson Silva no LinkedIn', 'https://www.linkedin.com/in/silvemerson/'),
+                       ('☁️', 'Seguir a CNCF Campinas', 'https://linktr.ee/cncfcampinas'),
+                       ('🔥', 'Seguir a DougBrazil', 'https://linktr.ee/dougbrazil'),
                    ]},
 }
 
