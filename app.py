@@ -4,17 +4,48 @@ import os
 import re
 import qrcode
 import base64
+import hmac
 from io import BytesIO
 from functools import wraps
 from flask import Flask, render_template, request, jsonify, g, session, redirect, url_for, send_from_directory
 
+# Rodando via `python3 app.py` = modo dev (aceita credenciais padrão).
+# Em produção (gunicorn/WSGI) SECRET_KEY e ADMIN_PASS são obrigatórios.
+DEV = __name__ == '__main__'
+if not DEV:
+    faltando = [v for v in ('SECRET_KEY', 'ADMIN_PASS') if not os.environ.get(v)]
+    if faltando:
+        raise RuntimeError(f'Defina as variáveis de ambiente: {", ".join(faltando)}')
+
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'dev-sorteio-key')
-DATABASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sorteio.db')
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
+                  SESSION_COOKIE_SECURE=not DEV)
+DATABASE = os.environ.get('DATABASE_PATH') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sorteio.db')
 
 ADMIN_USER = os.environ.get('ADMIN_USER', 'admin')
 ADMIN_PASS = os.environ.get('ADMIN_PASS', 'admin123')
-EVENTOS = ['dougbrazil', 'cncf']
+EVENTOS = {
+    'dougbrazil': {'label': '🔥 DougBrazil',        'logo': 'doug.png',    'link': 'https://linktr.ee/dougbrazil'},
+    'cncf':       {'label': '☁️ CNCF Campinas',      'logo': 'cncf.png',    'link': 'https://linktr.ee/cncfcampinas'},
+    'devpira':    {'label': '🧱 DEVPIRA Festival',   'logo': 'devpira.png', 'link': 'https://www.devpira.com.br',
+                   # tarefas exibidas antes da inscrição (autodeclaradas pelo participante)
+                   'requisitos': [
+                       ('📸', 'Seguir @sudo_emerson no Instagram', 'https://www.instagram.com/sudo_emerson/'),
+                       ('💼', 'Conectar com Emerson Silva no LinkedIn', 'https://www.linkedin.com/in/silvemerson/'),
+                   ]},
+}
+
+
+@app.context_processor
+def inject_eventos():
+    return {'EVENTOS': EVENTOS}
+
+
+def mascarar_email(email):
+    """joao.silva@gmail.com -> jo***@gmail.com (para exibição pública)."""
+    user, _, dominio = email.partition('@')
+    return f'{user[:2]}***@{dominio}'
 
 
 def get_db():
@@ -144,11 +175,11 @@ def sorteio_publico(slug):
     total = db.execute('SELECT COUNT(*) as c FROM participantes WHERE evento=?',
                        (sorteio['evento'],)).fetchone()['c']
     sorteio_url = url_for('sorteio_publico', slug=sorteio['slug'], _external=True)
-    linktree_url = 'https://linktr.ee/dougbrazil' if sorteio['evento'] == 'dougbrazil' else 'https://linktr.ee/cncfcampinas'
+    linktree_url = EVENTOS.get(sorteio['evento'], {}).get('link', '')
     qr_inscricao = gerar_qrcode_base64(sorteio_url)
     qr_contatos  = gerar_qrcode_base64(linktree_url)
     return render_template('sorteio.html', sorteio=sorteio,
-                           ganhadores=[dict(g) for g in ganhadores],
+                           ganhadores=[dict(g, email=mascarar_email(g['email'])) for g in ganhadores],
                            qr_inscricao=qr_inscricao, qr_contatos=qr_contatos,
                            sorteio_url=sorteio_url, linktree_url=linktree_url,
                            total=total)
@@ -168,7 +199,8 @@ def sorteio_status(slug):
     ''', (sorteio['id'],)).fetchall()
     total = db.execute('SELECT COUNT(*) as c FROM participantes WHERE evento=?',
                        (sorteio['evento'],)).fetchone()['c']
-    return jsonify({'ganhadores': [dict(g) for g in ganhadores], 'total_participantes': total})
+    return jsonify({'ganhadores': [dict(g, email=mascarar_email(g['email'])) for g in ganhadores],
+                    'total_participantes': total})
 
 
 @app.route('/cadastrar', methods=['POST'])
@@ -198,57 +230,26 @@ def cadastrar():
         return jsonify({'erro': 'Este e-mail já está cadastrado neste evento.'}), 409
 
 
-@app.route('/participantes/<evento>')
-def participantes(evento):
-    if evento not in EVENTOS:
-        return jsonify({'erro': 'Evento inválido.'}), 400
-    db = get_db()
-    rows = db.execute('SELECT id, nome, email FROM participantes WHERE evento=? ORDER BY criado_em',
-                      (evento,)).fetchall()
-    return jsonify({'participantes': [dict(r) for r in rows], 'total': len(rows)})
-
-
-@app.route('/sortear', methods=['POST'])
-def sortear():
-    data = request.get_json()
-    evento = data.get('evento', '').strip()
-    if evento not in EVENTOS:
-        return jsonify({'erro': 'Evento inválido.'}), 400
-    db = get_db()
-    ja_sorteados = [r['participante_id'] for r in
-                    db.execute('SELECT participante_id FROM sorteados WHERE evento=?', (evento,)).fetchall()]
-    todos = db.execute('SELECT id, nome, email FROM participantes WHERE evento=?', (evento,)).fetchall()
-    disponiveis = [p for p in todos if p['id'] not in ja_sorteados]
-    if not disponiveis:
-        return jsonify({'erro': 'Todos os participantes já foram sorteados! Reinicie o sorteio se desejar.'}), 400
-    vencedor = random.choice(disponiveis)
-    db.execute('INSERT INTO sorteados (participante_id, evento) VALUES (?,?)', (vencedor['id'], evento))
-    db.commit()
-    return jsonify({
-        'sucesso': True,
-        'vencedor': {'id': vencedor['id'], 'nome': vencedor['nome'], 'email': vencedor['email']},
-        'participantes': [{'id': p['id'], 'nome': p['nome']} for p in todos]
-    })
-
-
 @app.route('/deletar-dados', methods=['POST'])
 def deletar_dados():
     data = request.get_json()
+    nome = data.get('nome', '').strip()
     email = data.get('email', '').strip().lower()
     evento = data.get('evento', '').strip()
 
-    if not email or not evento:
-        return jsonify({'erro': 'Informe e-mail e evento.'}), 400
+    if not nome or not email or not evento:
+        return jsonify({'erro': 'Informe nome e e-mail usados na inscrição.'}), 400
     if evento not in EVENTOS:
         return jsonify({'erro': 'Evento inválido.'}), 400
 
     db = get_db()
     participante = db.execute(
-        'SELECT id FROM participantes WHERE email=? AND evento=?', (email, evento)
+        'SELECT id FROM participantes WHERE email=? AND evento=? AND lower(nome)=lower(?)',
+        (email, evento, nome)
     ).fetchone()
 
     if not participante:
-        return jsonify({'erro': 'E-mail não encontrado neste evento.'}), 404
+        return jsonify({'erro': 'Inscrição não encontrada com esse nome e e-mail.'}), 404
 
     pid = participante['id']
     db.execute('DELETE FROM ganhadores WHERE participante_id=?', (pid,))
@@ -257,18 +258,6 @@ def deletar_dados():
     db.commit()
 
     return jsonify({'sucesso': True, 'mensagem': 'Seus dados foram removidos com sucesso.'})
-
-
-@app.route('/resetar', methods=['POST'])
-def resetar():
-    data = request.get_json()
-    evento = data.get('evento', '').strip()
-    if evento not in EVENTOS:
-        return jsonify({'erro': 'Evento inválido.'}), 400
-    db = get_db()
-    db.execute('DELETE FROM sorteados WHERE evento=?', (evento,))
-    db.commit()
-    return jsonify({'sucesso': True, 'mensagem': 'Sorteio resetado! Todos podem ser sorteados novamente.'})
 
 
 # ─── Admin routes ─────────────────────────────────────────────────────────────
@@ -284,7 +273,9 @@ def admin_login():
         return redirect(url_for('admin_dashboard'))
     error = None
     if request.method == 'POST':
-        if request.form.get('usuario') == ADMIN_USER and request.form.get('senha') == ADMIN_PASS:
+        usuario_ok = hmac.compare_digest(request.form.get('usuario', '').encode(), ADMIN_USER.encode())
+        senha_ok = hmac.compare_digest(request.form.get('senha', '').encode(), ADMIN_PASS.encode())
+        if usuario_ok and senha_ok:
             session['admin_logged_in'] = True
             return redirect(url_for('admin_dashboard'))
         error = 'Usuário ou senha incorretos.'

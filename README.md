@@ -67,7 +67,6 @@ sorteio/
 │   ├── doug.png                # Logo DougBrazil
 │   └── cncf.png                # Logo CNCF Campinas
 └── templates/
-    ├── index.html              # Página pública principal (abas por evento)
     ├── sorteio.html            # Página pública de um sorteio específico
     └── admin/
         ├── base.html           # Layout base admin (nav, estilos compartilhados)
@@ -106,14 +105,11 @@ Participantes são registrados **por evento**. Todos os sorteios do mesmo evento
 
 | Método | Rota | Descrição |
 |--------|------|-----------|
-| `GET` | `/` | Página principal com abas por evento |
+| `GET` | `/` | Redireciona para o painel admin |
 | `GET` | `/sorteio/<slug>` | Página pública do sorteio com QR Code e inscrição |
 | `GET` | `/sorteio/<slug>/status` | JSON com ganhadores e total (usado para polling ao vivo) |
 | `POST` | `/cadastrar` | Inscreve um participante |
-| `GET` | `/participantes/<evento>` | Lista participantes do evento |
-| `POST` | `/sortear` | Executa sorteio na roleta da página principal |
-| `POST` | `/resetar` | Reseta a roleta da página principal |
-| `POST` | `/deletar-dados` | Remove dados do participante (LGPD Art. 18) |
+| `POST` | `/deletar-dados` | Remove dados do participante (LGPD Art. 18) — exige nome + e-mail |
 | `GET` | `/img/<filename>` | Serve logos da pasta `img/` |
 
 ### Admin (requerem login)
@@ -166,8 +162,11 @@ Admin em: [http://localhost:5000/admin](http://localhost:5000/admin)
 | Variável | Padrão | Descrição |
 |----------|--------|-----------|
 | `ADMIN_USER` | `admin` | Usuário do painel admin |
-| `ADMIN_PASS` | `admin123` | Senha do painel admin |
-| `SECRET_KEY` | `dev-sorteio-key` | Chave de sessão Flask |
+| `ADMIN_PASS` | `admin123` (só em dev) | Senha do painel admin — **obrigatória em produção** |
+| `SECRET_KEY` | `dev-sorteio-key` (só em dev) | Chave de sessão Flask — **obrigatória em produção** |
+| `DATABASE_PATH` | `./sorteio.db` | Caminho do banco SQLite |
+
+> Rodando com `python3 app.py` (dev), os padrões são aceitos. Via gunicorn/WSGI (produção), o app **não sobe** sem `SECRET_KEY` e `ADMIN_PASS`.
 
 **Troque antes de subir para produção:**
 
@@ -186,6 +185,37 @@ ADMIN_USER=meu_usuario
 ADMIN_PASS=senha_forte_aqui
 SECRET_KEY=gere_uma_chave_aleatoria_aqui
 ```
+
+---
+
+## Deploy no PythonAnywhere (grátis)
+
+O SQLite precisa de disco persistente, então plataformas estáticas/serverless (Netlify, Vercel) **não servem**. O PythonAnywhere free funciona bem:
+
+1. Crie a conta em [pythonanywhere.com](https://www.pythonanywhere.com) (plano *Beginner*, grátis).
+2. Abra um **Bash console** e rode:
+   ```bash
+   git clone https://github.com/silvemerson/sorteio.git
+   cd sorteio
+   mkvirtualenv sorteio --python=python3.11
+   pip install -r requirements.txt
+   python -c "import secrets; print(secrets.token_hex(32))"   # copie: será a SECRET_KEY
+   ```
+3. Aba **Web → Add a new web app → Manual configuration → Python 3.11**.
+4. Em **Virtualenv**, informe `sorteio`. Em **Source code**, `/home/<seu-usuario>/sorteio`.
+5. Clique no **WSGI configuration file** e substitua o conteúdo por:
+   ```python
+   import os, sys
+   os.environ['SECRET_KEY'] = 'cole_a_chave_gerada'
+   os.environ['ADMIN_USER'] = 'seu_usuario'
+   os.environ['ADMIN_PASS'] = 'uma_senha_forte'
+   sys.path.insert(0, '/home/<seu-usuario>/sorteio')
+   from app import app as application
+   ```
+6. Em **Security**, ative **Force HTTPS** (o cookie de sessão só trafega via HTTPS em produção).
+7. **Reload** e acesse `https://<seu-usuario>.pythonanywhere.com/admin`.
+
+> O plano grátis desativa o app após 3 meses sem login no painel — basta clicar em "Run until 3 months from today" antes do evento.
 
 ---
 
