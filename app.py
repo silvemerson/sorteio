@@ -68,20 +68,76 @@ def close_connection(exception):
         db.close()
 
 
+def migrar_participantes_por_sorteio(db):
+    """Bancos antigos guardavam participantes por evento (UNIQUE(email, evento)).
+    Recria a tabela com sorteio_id, ligando cada inscrito ao sorteio do mesmo evento
+    que já existia quando ele se inscreveu. Inscritos de sorteios já apagados são descartados."""
+    cols = [r['name'] for r in db.execute('PRAGMA table_info(participantes)').fetchall()]
+    if 'sorteio_id' in cols:
+        return
+    db.executescript('''
+        ALTER TABLE participantes RENAME TO participantes_old;
+        CREATE TABLE participantes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sorteio_id INTEGER,
+            nome TEXT NOT NULL,
+            email TEXT NOT NULL,
+            evento TEXT NOT NULL,
+            consentimento INTEGER NOT NULL DEFAULT 1,
+            criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(email, sorteio_id)
+        );
+        INSERT INTO participantes (id, sorteio_id, nome, email, evento, consentimento, criado_em)
+        SELECT p.id,
+               (SELECT s.id FROM sorteios s
+                 WHERE s.evento = p.evento AND s.criado_em <= p.criado_em
+                 ORDER BY s.criado_em DESC LIMIT 1),
+               p.nome, p.email, p.evento, p.consentimento, p.criado_em
+        FROM participantes_old p;
+        DELETE FROM participantes WHERE sorteio_id IS NULL;
+        DELETE FROM ganhadores WHERE participante_id NOT IN (SELECT id FROM participantes);
+        DROP TABLE participantes_old;
+    ''')
+
+
 def init_db():
     with app.app_context():
         db = get_db()
         db.execute('''
+            CREATE TABLE IF NOT EXISTS sorteios (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nome TEXT NOT NULL,
+                descricao TEXT DEFAULT '',
+                evento TEXT NOT NULL,
+                num_ganhadores INTEGER NOT NULL DEFAULT 1,
+                slug TEXT NOT NULL UNIQUE,
+                criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        ''')
+        db.execute('''
+            CREATE TABLE IF NOT EXISTS ganhadores (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sorteio_id INTEGER NOT NULL,
+                participante_id INTEGER NOT NULL,
+                posicao INTEGER NOT NULL,
+                sorteado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(sorteio_id) REFERENCES sorteios(id),
+                FOREIGN KEY(participante_id) REFERENCES participantes(id)
+            )
+        ''')
+        db.execute('''
             CREATE TABLE IF NOT EXISTS participantes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sorteio_id INTEGER,
                 nome TEXT NOT NULL,
                 email TEXT NOT NULL,
                 evento TEXT NOT NULL,
                 consentimento INTEGER NOT NULL DEFAULT 1,
                 criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE(email, evento)
+                UNIQUE(email, sorteio_id)
             )
         ''')
+        migrar_participantes_por_sorteio(db)
         db.execute('''
             CREATE TABLE IF NOT EXISTS sorteados (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -177,8 +233,8 @@ def sorteio_publico(slug):
         FROM ganhadores g JOIN participantes p ON p.id=g.participante_id
         WHERE g.sorteio_id=? ORDER BY g.posicao
     ''', (sorteio['id'],)).fetchall()
-    total = db.execute('SELECT COUNT(*) as c FROM participantes WHERE evento=?',
-                       (sorteio['evento'],)).fetchone()['c']
+    total = db.execute('SELECT COUNT(*) as c FROM participantes WHERE sorteio_id=?',
+                       (sorteio['id'],)).fetchone()['c']
     sorteio_url = url_for('sorteio_publico', slug=sorteio['slug'], _external=True)
     linktree_url = EVENTOS.get(sorteio['evento'], {}).get('link', '')
     qr_inscricao = gerar_qrcode_base64(sorteio_url)
@@ -202,8 +258,8 @@ def sorteio_status(slug):
         FROM ganhadores g JOIN participantes p ON p.id=g.participante_id
         WHERE g.sorteio_id=? ORDER BY g.posicao
     ''', (sorteio['id'],)).fetchall()
-    total = db.execute('SELECT COUNT(*) as c FROM participantes WHERE evento=?',
-                       (sorteio['evento'],)).fetchone()['c']
+    total = db.execute('SELECT COUNT(*) as c FROM participantes WHERE sorteio_id=?',
+                       (sorteio['id'],)).fetchone()['c']
     return jsonify({'ganhadores': [dict(g, email=mascarar_email(g['email'])) for g in ganhadores],
                     'total_participantes': total})
 
@@ -213,10 +269,10 @@ def cadastrar():
     data = request.get_json()
     nome = data.get('nome', '').strip()
     email = data.get('email', '').strip().lower()
-    evento = data.get('evento', '').strip()
+    slug = data.get('sorteio', '').strip()
     consentimento = data.get('consentimento', False)
 
-    if not nome or not email or not evento:
+    if not nome or not email or not slug:
         return jsonify({'erro': 'Preencha todos os campos.'}), 400
     if not EMAIL_RE.fullmatch(email):
         return jsonify({'erro': 'Informe um e-mail válido (ex.: nome@gmail.com).'}), 400
@@ -224,19 +280,19 @@ def cadastrar():
         return jsonify({'erro': 'Nome muito longo.'}), 400
     if not consentimento:
         return jsonify({'erro': 'É necessário aceitar os termos para participar.'}), 400
-    if evento not in EVENTOS:
-        return jsonify({'erro': 'Evento inválido.'}), 400
-
     db = get_db()
+    sorteio = db.execute('SELECT id, evento FROM sorteios WHERE slug=?', (slug,)).fetchone()
+    if not sorteio:
+        return jsonify({'erro': 'Sorteio não encontrado.'}), 404
     try:
-        db.execute('INSERT INTO participantes (nome, email, evento, consentimento) VALUES (?,?,?,?)',
-                   (nome, email, evento, 1))
+        db.execute('INSERT INTO participantes (sorteio_id, nome, email, evento, consentimento) VALUES (?,?,?,?,?)',
+                   (sorteio['id'], nome, email, sorteio['evento'], 1))
         db.commit()
-        total = db.execute('SELECT COUNT(*) as c FROM participantes WHERE evento=?',
-                           (evento,)).fetchone()['c']
+        total = db.execute('SELECT COUNT(*) as c FROM participantes WHERE sorteio_id=?',
+                           (sorteio['id'],)).fetchone()['c']
         return jsonify({'sucesso': True, 'mensagem': f'✅ {nome}, você está inscrito!', 'total': total})
     except sqlite3.IntegrityError:
-        return jsonify({'erro': 'Este e-mail já está cadastrado neste evento.'}), 409
+        return jsonify({'erro': 'Este e-mail já está cadastrado neste sorteio.'}), 409
 
 
 @app.route('/deletar-dados', methods=['POST'])
@@ -244,17 +300,16 @@ def deletar_dados():
     data = request.get_json()
     nome = data.get('nome', '').strip()
     email = data.get('email', '').strip().lower()
-    evento = data.get('evento', '').strip()
+    slug = data.get('sorteio', '').strip()
 
-    if not nome or not email or not evento:
+    if not nome or not email or not slug:
         return jsonify({'erro': 'Informe nome e e-mail usados na inscrição.'}), 400
-    if evento not in EVENTOS:
-        return jsonify({'erro': 'Evento inválido.'}), 400
 
     db = get_db()
     participante = db.execute(
-        'SELECT id FROM participantes WHERE email=? AND evento=? AND lower(nome)=lower(?)',
-        (email, evento, nome)
+        '''SELECT p.id FROM participantes p JOIN sorteios s ON s.id = p.sorteio_id
+           WHERE s.slug=? AND p.email=? AND lower(p.nome)=lower(?)''',
+        (slug, email, nome)
     ).fetchone()
 
     if not participante:
@@ -303,7 +358,7 @@ def admin_dashboard():
     db = get_db()
     sorteios = db.execute('''
         SELECT s.*,
-            (SELECT COUNT(*) FROM participantes WHERE evento=s.evento) as total_participantes,
+            (SELECT COUNT(*) FROM participantes WHERE sorteio_id=s.id) as total_participantes,
             (SELECT COUNT(*) FROM ganhadores WHERE sorteio_id=s.id) as total_ganhadores
         FROM sorteios s ORDER BY s.criado_em DESC
     ''').fetchall()
@@ -350,8 +405,8 @@ def admin_sorteio(sorteio_id):
         return 'Sorteio não encontrado.', 404
     sorteio = dict(sorteio)
     participantes_rows = db.execute(
-        'SELECT id, nome, email FROM participantes WHERE evento=? ORDER BY criado_em',
-        (sorteio['evento'],)
+        'SELECT id, nome, email FROM participantes WHERE sorteio_id=? ORDER BY criado_em',
+        (sorteio['id'],)
     ).fetchall()
     ganhadores_rows = db.execute('''
         SELECT g.posicao, p.nome, p.email, g.sorteado_em
@@ -388,8 +443,8 @@ def admin_sortear(sorteio_id):
     total_g = len(ganhou_ids)
     if total_g >= sorteio['num_ganhadores']:
         return jsonify({'erro': f'Todos os {sorteio["num_ganhadores"]} ganhadores já foram sorteados.'}), 400
-    todos = db.execute('SELECT id, nome, email FROM participantes WHERE evento=?',
-                       (sorteio['evento'],)).fetchall()
+    todos = db.execute('SELECT id, nome, email FROM participantes WHERE sorteio_id=?',
+                       (sorteio['id'],)).fetchall()
     disponiveis = [p for p in todos if p['id'] not in ganhou_ids]
     if not disponiveis:
         return jsonify({'erro': 'Nenhum participante disponível.'}), 400
@@ -422,6 +477,7 @@ def admin_resetar(sorteio_id):
 def admin_deletar(sorteio_id):
     db = get_db()
     db.execute('DELETE FROM ganhadores WHERE sorteio_id=?', (sorteio_id,))
+    db.execute('DELETE FROM participantes WHERE sorteio_id=?', (sorteio_id,))
     db.execute('DELETE FROM sorteios WHERE id=?', (sorteio_id,))
     db.commit()
     return redirect(url_for('admin_dashboard'))
